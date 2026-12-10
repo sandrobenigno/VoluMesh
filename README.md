@@ -1,52 +1,58 @@
 # VoluMesh — Vacuum Form 3D Shell Generator
 
-Transforme arquivos **OBJ** ou **STL** com múltiplas peças, folgas ou malhas abertas em um **único shell contínuo e suavizado** — como um *vacuum form* aplicado em todas as direções, direto no navegador.
+🇺🇸 English | 🇧🇷 [Português](README.pt-BR.md)
 
-👉 **[Acessar o VoluMesh Online (GitHub Pages)](https://sandrobenigno.github.io/VoluMesh/)**
+[![Live App](https://img.shields.io/badge/GitHub%20Pages-Online-465094.svg)](https://sandrobenigno.github.io/VoluMesh/)
+[![WebGL](https://img.shields.io/badge/WebGL-Three.js-2a6e7c.svg)](#)
+[![Zero Build](https://img.shields.io/badge/Deploy-Zero%20Build-2f8a57.svg)](#)
 
----
+Transform **OBJ** or **STL** files containing multiple parts, gaps, or open meshes into a **single continuous, smoothed outer shell** — like a *vacuum form* applied from all directions, right in your browser.
 
-## O que a ferramenta faz
-
-Na prática, você joga um conjunto de objetos 3D (peças separadas, montagens complexas ou malhas com frestas) e o **VoluMesh** envolve todo o volume em uma **casca única estanque**, unindo partes próximas, fechando cavidades indesejadas e gerando um novo modelo pronto para impressão 3D, *proxies* de colisão, moldes ou visualização.
-
-Tudo roda **100% no seu navegador** em WebGL + Web Workers, sem enviar seus arquivos para nenhum servidor.
-
-### Tecnologia por trás do resultado
-
-Para garantir robustez mesmo em malhas imperfeitas ou com vários objetos desconexos, o VoluMesh combina um pipeline volumétrico completo:
-
-- **Voxelização 3D + Fechamento Morfológico (*Morphological Closing*)** com Transformada de Distância Euclidiana Exata (**Felzenszwalb & Huttenlocher**), permitindo dilatar, unir peças e retornar à superfície com precisão sub-voxel.
-- **Isolamento de Casca Externa** por *flood-fill* 3D, eliminando cavidades internas e garantindo um invólucro contínuo único.
-- **Extração por Surface Nets + Taubin Smoothing**, gerando superfícies orgânicas e contínuas sem encolhimento excessivo de volume.
-- **Pós-processamento Adaptativo (Opcional):**
-  - **Bilateral Mesh Denoising (Sun et al.)** com filtragem bilateral de normais e ajuste de vértices, eliminando degraus e "curvas de nível" dos voxels em superfícies suaves enquanto preserva vincos e reentrâncias.
-  - **Decimação por Quadric Error Metrics (QEM)** com prevenção de inversão de faces, reduzindo drasticamente a contagem de triângulos em regiões planas sem perder definição nos detalhes.
+👉 **[Launch VoluMesh Online (GitHub Pages)](https://sandrobenigno.github.io/VoluMesh/)**
 
 ---
 
-## Como usar
+## What It Does
 
-### 1. Carregue seus objetos
-- Arraste um ou mais arquivos **`.obj`** ou **`.stl`** para a área de entrada (ou clique para selecionar).
-- Se quiser testar imediatamente, a **Cena Demo** já vem carregada com múltiplos objetos.
+Drop in a set of 3D objects (loose parts, complex assemblies, or meshes with gaps) and **VoluMesh** wraps the entire volume in a **single watertight outer shell** — bridging nearby parts, closing unwanted cavities, and producing a clean mesh ready for 3D printing, collision proxies, molds, or visualization.
 
-### 2. Gere o Shell Contínuo
-Ajuste os parâmetros conforme o resultado desejado e clique em **Gerar Shell Contínuo**:
+Everything runs **100% locally in your browser** via WebGL + Web Workers. Your files never leave your machine.
 
-- **Resolução do Grid (`32` – `512`):** controla a definição do volume. Valores entre `128` e `256` entregam ótimo equilíbrio; `384`–`512` capturam reentrâncias muito finas (levam alguns segundos e usam mais memória).
-- **Fechamento / Ponte (`%`):** controla o raio de alcance para unir peças próximas e tampar buracos/frestas.
-- **Folga / Espessura (`%`):** define a distância da casca em relação às peças originais (ajuste fino de `0.1%`).
-- **Suavização:** aplica arredondamento inicial na malha gerada.
+### Technology Behind the Result
 
-### 3. Pós-processamento (Opcional)
-Depois de encontrar uma boa casca base, refine a malha sem precisar recalcular o grid:
+To stay robust even on messy or disconnected meshes, VoluMesh combines a full volumetric & mesh-processing pipeline:
 
-- **Suavização Adaptativa:** elimina degraus de voxel em superfícies suaves/planas.
-- **Preservar Vincos (`°`):** protege quinas e reentrâncias cujo ângulo entre normais vizinhas ultrapasse o limite escolhido.
-- **Decimação (`Manter %`):** reduz polígonos nas áreas de baixa curvatura.
-- Clique em **Aplicar Pós** para processar ou **Restaurar** para voltar ao shell bruto e testar novos valores.
+- **3D Voxelization + Morphological Closing** using an Exact 3D Euclidean Distance Transform (**Felzenszwalb & Huttenlocher**), dilating to bridge gaps and eroding back to the surface with sub-voxel accuracy.
+- **Exterior Shell Isolation** via 3D flood-fill, eliminating internal cavities to guarantee a single continuous outer envelope.
+- **Surface Nets Extraction + Taubin Smoothing**, producing organic, continuous surfaces without excessive volume shrinkage.
+- **Optional Adaptive Post-Processing:**
+  - **Bilateral Mesh Denoising (Sun et al.)** with bilateral normal filtering and iterative vertex fitting, removing voxel stair-stepping and contour rings on smooth slopes while preserving sharp creases and recesses.
+  - **Quadric Error Metrics (QEM) Decimation** with foldover prevention, aggressively reducing triangle counts in flat/low-curvature regions while keeping detail where it matters.
 
-### 4. Inspecione e Exporte
-- Use **Mostrar objetos originais (Raio-X)** e **Wireframe no Shell** para comparar o encaixe da casca sobre as peças originais.
-- Exporte o resultado final em **STL** ou **OBJ** com um clique.
+---
+
+## How to Use
+
+### 1. Load Your Objects
+- Drag and drop one or more **`.obj`** or **`.stl`** files into the input box (or click to browse).
+- Want to try it right away? A multi-object **Demo Scene** loads automatically on startup.
+
+### 2. Generate the Continuous Shell
+Adjust the parameters and click **Gerar Shell Contínuo**:
+
+- **Grid Resolution (`32` – `512`):** controls volumetric detail. Values between `128` and `256` offer a great balance; `384`–`512` capture fine recesses (takes a few seconds and uses more RAM).
+- **Closing / Bridge (`%`):** controls how far the "vacuum" reaches to merge nearby parts and close gaps.
+- **Clearance / Offset (`%`):** sets the shell distance relative to the original objects (`0.1%` fine steps).
+- **Smoothing:** applies initial rounding to the generated shell.
+
+### 3. Post-Processing (Optional)
+Once you have a good candidate shell, refine it without recomputing the voxel grid:
+
+- **Adaptive Smoothing:** eliminates voxel stair-stepping on smooth/flat surfaces.
+- **Preserve Creases (`°`):** protects edges and recesses whose neighboring face normals differ by more than this angle.
+- **Decimation (`Keep %`):** reduces polygon count in low-curvature areas.
+- Click **Aplicar Pós** to process, or **Restaurar** to revert to the raw shell and try different values.
+
+### 4. Inspect & Export
+- Toggle **X-Ray Originals** and **Shell Wireframe** to inspect how the shell wraps the original parts.
+- Export the final mesh as **STL** or **OBJ** with one click.
