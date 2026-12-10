@@ -389,6 +389,27 @@ html, body {
   color: var(--text-muted);
 }
 
+.grid-estimate {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--sgi-indigo-deep);
+  background: var(--bg-well);
+  border-top: 1px solid var(--bevel-dark);
+  border-left: 1px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-light);
+  border-bottom: 1px solid var(--bevel-light);
+  padding: 3px 6px;
+}
+
+.grid-estimate.over-limit {
+  color: #fff;
+  background: #a93226;
+  border-top-color: #641e16;
+  border-left-color: #641e16;
+  border-right-color: #e6b0aa;
+  border-bottom-color: #e6b0aa;
+}
+
 .toggle {
   display: flex;
   align-items: center;

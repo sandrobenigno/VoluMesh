@@ -53,8 +53,9 @@
             <label for="resolution" data-i18n="lblResolution">Resolução do Grid</label>
             <span id="resolutionVal">80</span>
           </div>
-          <input id="resolution" type="range" min="32" max="512" step="16" value="80" />
-          <small data-i18n="hintResolution">Maior = mais detalhes (256–512 usa bastante RAM e leva alguns segundos)</small>
+          <input id="resolution" type="range" min="32" max="1024" step="16" value="80" />
+          <small data-i18n="hintResolution">Maior = mais detalhes (acima de 256 usa mais RAM)</small>
+          <div id="gridEstimate" class="grid-estimate"></div>
         </div>
 
         <div class="control">

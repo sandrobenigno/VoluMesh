@@ -19,6 +19,10 @@ const inputStatsEl = document.getElementById('inputStats');
 const outputStatsEl = document.getElementById('outputStats');
 const statusBadgeEl = document.getElementById('statusBadge');
 const statusTextEl = document.getElementById('statusText');
+const gridEstimateEl = document.getElementById('gridEstimate');
+
+const SAFE_MAX_VOXELS = 210_000_000; // ~1.89 GB pico (9 bytes/voxel)
+let cachedInputSize = null;
 
 const resolutionEl = document.getElementById('resolution');
 const bridgeRadiusEl = document.getElementById('bridgeRadius');
@@ -51,7 +55,7 @@ const I18N = {
     noObject: 'Nenhum objeto carregado.',
     sec2Title: '2. Parâmetros do Vacuum Form',
     lblResolution: 'Resolução do Grid',
-    hintResolution: 'Maior = mais detalhes (256–512 usa bastante RAM e leva alguns segundos)',
+    hintResolution: 'Maior = mais detalhes (acima de 256 usa mais RAM)',
     lblBridge: 'Fechamento / Ponte (%)',
     hintBridge: 'Une peças próximas e tampa buracos',
     lblOffset: 'Folga / Espessura (%)',
@@ -84,6 +88,9 @@ const I18N = {
     inputSummary: (m, t) => `${m} objeto(s) • ${t} triângulos`,
     gridSummary: (g, v, t, ms) => `Grid ${g} • ${v} vértices • ${t} triângulos (${ms} ms)`,
     postSummary: (pct, v, t, ms) => `Pós-proc (${pct}%) • ${v} vértices • ${t} triângulos (${ms} ms)`,
+    estGrid: (g, ram) => `Est.: ${g} (${ram})`,
+    estBlocked: (g, ram) => `⚠ ${g} (${ram}) — excede o limite seguro do navegador`,
+    estEmpty: 'Est.: carregue um objeto para calcular',
   },
   en: {
     sec1Title: '1. Input (OBJ / STL)',
@@ -94,7 +101,7 @@ const I18N = {
     noObject: 'No objects loaded.',
     sec2Title: '2. Vacuum Form Parameters',
     lblResolution: 'Grid Resolution',
-    hintResolution: 'Higher = finer detail (256–512 uses more RAM and takes a few seconds)',
+    hintResolution: 'Higher = finer detail (above 256 uses more RAM)',
     lblBridge: 'Closing / Bridge (%)',
     hintBridge: 'Merges nearby parts and bridges gaps',
     lblOffset: 'Clearance / Offset (%)',
@@ -127,6 +134,9 @@ const I18N = {
     inputSummary: (m, t) => `${m} object(s) • ${t} triangles`,
     gridSummary: (g, v, t, ms) => `Grid ${g} • ${v} vertices • ${t} triangles (${ms} ms)`,
     postSummary: (pct, v, t, ms) => `Post-proc (${pct}%) • ${v} vertices • ${t} triangles (${ms} ms)`,
+    estGrid: (g, ram) => `Est.: ${g} (${ram})`,
+    estBlocked: (g, ram) => `⚠ ${g} (${ram}) — exceeds safe browser RAM limit`,
+    estEmpty: 'Est.: load an object to calculate',
   },
 };
 
@@ -159,6 +169,7 @@ function applyLanguage(lang) {
 
   updateInputStats();
   renderOutputStats();
+  updateGridEstimate();
 }
 
 function renderOutputStats() {
@@ -261,8 +272,8 @@ worker.onmessage = (e) => {
   }
   setStatus(false);
   isProcessing = false;
-  btnGenerate.disabled = false;
   btnPostprocess.disabled = !rawShellData;
+  updateGridEstimate();
 
   if (!msg.ok) {
     lastOutputState = { error: msg.error };
@@ -334,6 +345,7 @@ const syncLabels = () => {
   postSmoothValEl.textContent = postSmoothEl.value;
   creaseAngleValEl.textContent = `${creaseAngleEl.value}°`;
   decimateRatioValEl.textContent = `${decimateRatioEl.value}%`;
+  updateGridEstimate();
 };
 [resolutionEl, bridgeRadiusEl, offsetEl, smoothStepsEl, postSmoothEl, creaseAngleEl, decimateRatioEl].forEach((el) => {
   el.addEventListener('input', syncLabels);
@@ -381,9 +393,11 @@ function clearOriginal() {
   });
   originalGroup.clear();
   clearShell();
+  cachedInputSize = null;
   lastOutputState = null;
   inputStatsEl.textContent = t('noObject');
   renderOutputStats();
+  updateGridEstimate();
 }
 
 btnClear.addEventListener('click', clearOriginal);
@@ -518,6 +532,44 @@ function collectWorldTriangles(group) {
   return merged;
 }
 
+function formatBytes(bytes) {
+  if (bytes >= 1e9) return `~${(bytes / 1e9).toFixed(2)} GB RAM`;
+  return `~${Math.max(1, Math.round(bytes / 1e6))} MB RAM`;
+}
+
+function estimateGrid() {
+  if (!cachedInputSize) return null;
+  const { x: sizeX, y: sizeY, z: sizeZ } = cachedInputSize;
+  const maxDim = Math.max(sizeX, sizeY, sizeZ);
+  const res = Number(resolutionEl.value);
+  const voxelSize = maxDim / res;
+  const bridgeDist = (Number(bridgeRadiusEl.value) / 100) * maxDim;
+  const offsetDist = (Number(offsetEl.value) / 100) * maxDim;
+  const pad = Math.max(bridgeDist, offsetDist, 0) + 4 * voxelSize;
+  const nx = Math.ceil((sizeX + 2 * pad) / voxelSize) + 1;
+  const ny = Math.ceil((sizeY + 2 * pad) / voxelSize) + 1;
+  const nz = Math.ceil((sizeZ + 2 * pad) / voxelSize) + 1;
+  const total = nx * ny * nz;
+  return { nx, ny, nz, total, ramBytes: total * 9 };
+}
+
+function updateGridEstimate() {
+  const est = estimateGrid();
+  if (!est) {
+    gridEstimateEl.textContent = t('estEmpty');
+    gridEstimateEl.classList.remove('over-limit');
+    btnGenerate.disabled = isProcessing;
+    return false;
+  }
+  const dims = `${est.nx}×${est.ny}×${est.nz}`;
+  const ram = formatBytes(est.ramBytes);
+  const over = est.total > SAFE_MAX_VOXELS;
+  gridEstimateEl.textContent = over ? t('estBlocked')(dims, ram) : t('estGrid')(dims, ram);
+  gridEstimateEl.classList.toggle('over-limit', over);
+  btnGenerate.disabled = isProcessing || over;
+  return over;
+}
+
 function updateInputStats() {
   let meshes = 0;
   let tris = 0;
@@ -528,13 +580,24 @@ function updateInputStats() {
     const pos = obj.geometry.getAttribute('position');
     tris += idx ? idx.count / 3 : (pos ? pos.count / 3 : 0);
   });
-  inputStatsEl.textContent = meshes
-    ? t('inputSummary')(meshes, Math.round(tris).toLocaleString())
-    : t('noObject');
+  if (meshes > 0) {
+    const box = new THREE.Box3().setFromObject(originalGroup);
+    const size = box.getSize(new THREE.Vector3());
+    cachedInputSize = {
+      x: Math.max(1e-5, size.x),
+      y: Math.max(1e-5, size.y),
+      z: Math.max(1e-5, size.z),
+    };
+    inputStatsEl.textContent = t('inputSummary')(meshes, Math.round(tris).toLocaleString());
+  } else {
+    cachedInputSize = null;
+    inputStatsEl.textContent = t('noObject');
+  }
+  updateGridEstimate();
 }
 
 function generateShell() {
-  if (isProcessing) return;
+  if (isProcessing || updateGridEstimate()) return;
   const positions = collectWorldTriangles(originalGroup);
   if (positions.length === 0) {
     outputStatsEl.textContent = t('needInput');
