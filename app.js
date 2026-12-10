@@ -42,12 +42,12 @@ const showWireframeEl = document.getElementById('showWireframe');
 
 // --- Three.js Scene Setup ---
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0f1117);
 
 const camera = new THREE.PerspectiveCamera(45, viewportEl.clientWidth / viewportEl.clientHeight, 0.01, 2000);
 camera.position.set(4.2, 3.2, 5.2);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(viewportEl.clientWidth, viewportEl.clientHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -67,7 +67,7 @@ const rimLight = new THREE.DirectionalLight(0x6fa8ff, 0.7);
 rimLight.position.set(-7, -4, -6);
 scene.add(rimLight);
 
-const gridHelper = new THREE.GridHelper(12, 24, 0x2d3548, 0x1d2230);
+const gridHelper = new THREE.GridHelper(12, 24, 0x5d7696, 0x354760);
 scene.add(gridHelper);
 
 const originalGroup = new THREE.Group();
