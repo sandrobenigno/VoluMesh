@@ -11,6 +11,8 @@ const fileInputEl = document.getElementById('fileInput');
 const btnDemo = document.getElementById('btnDemo');
 const btnClear = document.getElementById('btnClear');
 const btnGenerate = document.getElementById('btnGenerate');
+const btnPostprocess = document.getElementById('btnPostprocess');
+const btnResetPost = document.getElementById('btnResetPost');
 const btnExportSTL = document.getElementById('btnExportSTL');
 const btnExportOBJ = document.getElementById('btnExportOBJ');
 const inputStatsEl = document.getElementById('inputStats');
@@ -22,11 +24,17 @@ const resolutionEl = document.getElementById('resolution');
 const bridgeRadiusEl = document.getElementById('bridgeRadius');
 const offsetEl = document.getElementById('offset');
 const smoothStepsEl = document.getElementById('smoothSteps');
+const postSmoothEl = document.getElementById('postSmooth');
+const creaseAngleEl = document.getElementById('creaseAngle');
+const decimateRatioEl = document.getElementById('decimateRatio');
 
 const resolutionValEl = document.getElementById('resolutionVal');
 const bridgeRadiusValEl = document.getElementById('bridgeRadiusVal');
 const offsetValEl = document.getElementById('offsetVal');
 const smoothStepsValEl = document.getElementById('smoothStepsVal');
+const postSmoothValEl = document.getElementById('postSmoothVal');
+const creaseAngleValEl = document.getElementById('creaseAngleVal');
+const decimateRatioValEl = document.getElementById('decimateRatioVal');
 
 const showOriginalEl = document.getElementById('showOriginal');
 const showShellEl = document.getElementById('showShell');
@@ -89,6 +97,7 @@ const shellMat = new THREE.MeshPhysicalMaterial({
 });
 
 let shellMesh = null;
+let rawShellData = null;
 let isProcessing = false;
 const worker = new Worker('worker.js');
 
@@ -101,28 +110,54 @@ worker.onmessage = (e) => {
   setStatus(false);
   isProcessing = false;
   btnGenerate.disabled = false;
+  btnPostprocess.disabled = !rawShellData;
 
   if (!msg.ok) {
     outputStatsEl.textContent = `Erro: ${msg.error}`;
     return;
   }
 
+  if (!msg.isPost) {
+    rawShellData = {
+      positions: new Float32Array(msg.positions),
+      indices: new Uint32Array(msg.indices),
+      stats: msg.stats,
+    };
+    btnPostprocess.disabled = false;
+    btnResetPost.disabled = true;
+  } else {
+    btnResetPost.disabled = false;
+  }
+
+  applyShellGeometry(msg.positions, msg.indices);
+
+  if (msg.isPost) {
+    const origTris = rawShellData ? rawShellData.stats.triangles : msg.stats.triangles;
+    const pct = origTris > 0 ? Math.round((msg.stats.triangles / origTris) * 100) : 100;
+    outputStatsEl.textContent =
+      `Pós-proc (${pct}%) • ${msg.stats.vertices.toLocaleString()} vértices • ` +
+      `${msg.stats.triangles.toLocaleString()} triângulos (${msg.stats.elapsedMs} ms)`;
+  } else {
+    outputStatsEl.textContent =
+      `Grid ${msg.stats.grid} • ${msg.stats.vertices.toLocaleString()} vértices • ` +
+      `${msg.stats.triangles.toLocaleString()} triângulos (${msg.stats.elapsedMs} ms)`;
+  }
+};
+
+function applyShellGeometry(positions, indices) {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(msg.positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(msg.indices, 1));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.computeVertexNormals();
 
-  clearShell();
+  clearShellMeshOnly();
   shellMesh = new THREE.Mesh(geo, shellMat);
   shellGroup.add(shellMesh);
   updateVisibility();
 
   btnExportSTL.disabled = false;
   btnExportOBJ.disabled = false;
-  outputStatsEl.textContent =
-    `Grid ${msg.stats.grid} • ${msg.stats.vertices.toLocaleString()} vértices • ` +
-    `${msg.stats.triangles.toLocaleString()} triângulos (${msg.stats.elapsedMs} ms)`;
-};
+}
 
 // --- Resize & Render Loop ---
 window.addEventListener('resize', () => {
@@ -143,11 +178,14 @@ animate();
 // --- UI Bindings ---
 const syncLabels = () => {
   resolutionValEl.textContent = resolutionEl.value;
-  bridgeRadiusValEl.textContent = `${bridgeRadiusEl.value}%`;
-  offsetValEl.textContent = `${offsetEl.value}%`;
+  bridgeRadiusValEl.textContent = `${Number(bridgeRadiusEl.value).toFixed(1)}%`;
+  offsetValEl.textContent = `${Number(offsetEl.value).toFixed(1)}%`;
   smoothStepsValEl.textContent = smoothStepsEl.value;
+  postSmoothValEl.textContent = postSmoothEl.value;
+  creaseAngleValEl.textContent = `${creaseAngleEl.value}°`;
+  decimateRatioValEl.textContent = `${decimateRatioEl.value}%`;
 };
-[resolutionEl, bridgeRadiusEl, offsetEl, smoothStepsEl].forEach((el) => {
+[resolutionEl, bridgeRadiusEl, offsetEl, smoothStepsEl, postSmoothEl, creaseAngleEl, decimateRatioEl].forEach((el) => {
   el.addEventListener('input', syncLabels);
 });
 syncLabels();
@@ -170,7 +208,7 @@ function setStatus(visible, text = '') {
   if (text) statusTextEl.textContent = text;
 }
 
-function clearShell() {
+function clearShellMeshOnly() {
   if (shellMesh) {
     shellMesh.geometry.dispose();
     shellGroup.remove(shellMesh);
@@ -178,6 +216,13 @@ function clearShell() {
   }
   btnExportSTL.disabled = true;
   btnExportOBJ.disabled = true;
+}
+
+function clearShell() {
+  clearShellMeshOnly();
+  rawShellData = null;
+  btnPostprocess.disabled = true;
+  btnResetPost.disabled = true;
 }
 
 function clearOriginal() {
@@ -196,6 +241,16 @@ btnDemo.addEventListener('click', () => {
   generateShell();
 });
 btnGenerate.addEventListener('click', generateShell);
+btnPostprocess.addEventListener('click', runPostprocess);
+btnResetPost.addEventListener('click', () => {
+  if (!rawShellData || isProcessing) return;
+  applyShellGeometry(new Float32Array(rawShellData.positions), new Uint32Array(rawShellData.indices));
+  btnResetPost.disabled = true;
+  const s = rawShellData.stats;
+  outputStatsEl.textContent =
+    `Grid ${s.grid} • ${s.vertices.toLocaleString()} vértices • ` +
+    `${s.triangles.toLocaleString()} triângulos (${s.elapsedMs} ms)`;
+});
 
 // --- File Upload & Drag-and-Drop ---
 dropzoneEl.addEventListener('dragover', (e) => {
@@ -339,10 +394,12 @@ function generateShell() {
 
   isProcessing = true;
   btnGenerate.disabled = true;
+  btnPostprocess.disabled = true;
   setStatus(true, 'Iniciando...');
 
   worker.postMessage(
     {
+      type: 'generate',
       positions,
       resolution: Number(resolutionEl.value),
       bridgeFraction: Number(bridgeRadiusEl.value) / 100,
@@ -350,6 +407,28 @@ function generateShell() {
       smoothSteps: Number(smoothStepsEl.value),
     },
     [positions.buffer]
+  );
+}
+
+function runPostprocess() {
+  if (isProcessing || !rawShellData) return;
+  isProcessing = true;
+  btnGenerate.disabled = true;
+  btnPostprocess.disabled = true;
+  setStatus(true, 'Aplicando pós-processamento...');
+
+  const positions = new Float32Array(rawShellData.positions);
+  const indices = new Uint32Array(rawShellData.indices);
+  worker.postMessage(
+    {
+      type: 'postprocess',
+      positions,
+      indices,
+      postSmooth: Number(postSmoothEl.value),
+      creaseAngleDeg: Number(creaseAngleEl.value),
+      decimateRatio: Number(decimateRatioEl.value) / 100,
+    },
+    [positions.buffer, indices.buffer]
   );
 }
 

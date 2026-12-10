@@ -3,14 +3,42 @@
 const INF = 1e9;
 
 self.onmessage = (e) => {
-  const { positions, resolution, bridgeFraction, offsetFraction, smoothSteps } = e.data;
+  const data = e.data;
   try {
     const t0 = performance.now();
+    if (data.type === 'postprocess') {
+      const result = runPostProcess(
+        data.positions,
+        data.indices,
+        data.postSmooth,
+        data.creaseAngleDeg,
+        data.decimateRatio
+      );
+      const elapsedMs = Math.round(performance.now() - t0);
+      self.postMessage(
+        {
+          ok: true,
+          isPost: true,
+          positions: result.positions,
+          indices: result.indices,
+          stats: {
+            vertices: result.positions.length / 3,
+            triangles: result.indices.length / 3,
+            elapsedMs,
+          },
+        },
+        [result.positions.buffer, result.indices.buffer]
+      );
+      return;
+    }
+
+    const { positions, resolution, bridgeFraction, offsetFraction, smoothSteps } = data;
     const result = generateVacuumShell(positions, resolution, bridgeFraction, offsetFraction, smoothSteps);
     const elapsedMs = Math.round(performance.now() - t0);
     self.postMessage(
       {
         ok: true,
+        isPost: false,
         positions: result.positions,
         indices: result.indices,
         stats: {
@@ -69,10 +97,10 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
   const total = nx * ny * nz;
 
   postProgress(`Voxelizando (${nx}×${ny}×${nz})...`);
-  const grid = new Uint8Array(total);
+  let grid = new Uint8Array(total);
   voxelizeTriangles(positions, grid, nx, ny, nz, originX, originY, originZ, voxelSize);
 
-  const distBuf = new Float32Array(total);
+  let distBuf = new Float32Array(total);
   if (bridgeVox > 0) {
     postProgress('Aplicando fechamento morfológico (Vacuum Form)...');
     computeEDT3D(grid, nx, ny, nz, 1, distBuf);
@@ -83,8 +111,10 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
   }
 
   postProgress('Isolando casca externa contínua...');
-  const outside = floodFillOutside(grid, nx, ny, nz);
+  let outside = floodFillOutside(grid, nx, ny, nz);
+  grid = null;
 
+  postProgress('Calculando campo de distância (SDF)...');
   const sdf = new Float32Array(total);
   computeEDT3D(outside, nx, ny, nz, 1, distBuf); // distToOutsideSq
   computeEDT3D(outside, nx, ny, nz, 0, sdf);     // distToSolidSq
@@ -101,6 +131,8 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
     postProgress('Suavizando campo de distância...');
     blurField3D(sdf, distBuf, nx, ny, nz, volBlurPasses);
   }
+  distBuf = null;
+  outside = null;
 
   postProgress('Extraindo malha (Surface Nets)...');
   const mesh = surfaceNets(sdf, nx, ny, nz, originX, originY, originZ, voxelSize);
@@ -299,17 +331,38 @@ function edt1d(f, d, v, z, n) {
 function floodFillOutside(dilated, nx, ny, nz) {
   const total = nx * ny * nz;
   const outside = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0, tail = 0;
+  let cap = Math.min(total, Math.max(4096, 4 * (nx * ny + ny * nz + nx * nz)));
+  let queue = new Int32Array(cap);
+  let head = 0, tail = 0, count = 0;
+
+  const push = (idx) => {
+    if (count === cap) {
+      const nextCap = Math.min(total, cap * 2);
+      const nextQueue = new Int32Array(nextCap);
+      const firstPart = cap - head;
+      nextQueue.set(queue.subarray(head), 0);
+      if (tail > 0) nextQueue.set(queue.subarray(0, tail), firstPart);
+      queue = nextQueue;
+      cap = nextCap;
+      head = 0;
+      tail = count;
+    }
+    queue[tail] = idx;
+    tail = (tail + 1 === cap) ? 0 : tail + 1;
+    count++;
+  };
 
   if (dilated[0] === 0) {
     outside[0] = 1;
-    queue[tail++] = 0;
+    push(0);
   }
 
   const slice = nx * ny;
-  while (head < tail) {
-    const idx = queue[head++];
+  while (count > 0) {
+    const idx = queue[head];
+    head = (head + 1 === cap) ? 0 : head + 1;
+    count--;
+
     const z = (idx / slice) | 0;
     const rem = idx - z * slice;
     const y = (rem / nx) | 0;
@@ -317,27 +370,27 @@ function floodFillOutside(dilated, nx, ny, nz) {
 
     if (x > 0) {
       const nIdx = idx - 1;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
     if (x < nx - 1) {
       const nIdx = idx + 1;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
     if (y > 0) {
       const nIdx = idx - nx;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
     if (y < ny - 1) {
       const nIdx = idx + nx;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
     if (z > 0) {
       const nIdx = idx - slice;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
     if (z < nz - 1) {
       const nIdx = idx + slice;
-      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; queue[tail++] = nIdx; }
+      if (!outside[nIdx] && !dilated[nIdx]) { outside[nIdx] = 1; push(nIdx); }
     }
   }
 
@@ -550,4 +603,401 @@ function taubinSmooth(positions, indices, iterations) {
     laplacianStep(0.5);
     laplacianStep(-0.53);
   }
+}
+
+// ============================================================================
+// Pós-processamento: Suavização Adaptativa por Curvatura + Decimação QEM
+// ============================================================================
+
+function runPostProcess(positions, indices, postSmooth, creaseAngleDeg, decimateRatio) {
+  let outPos = positions;
+  let outIdx = indices;
+
+  if (postSmooth > 0) {
+    postProgress('Suavizando áreas planas (preservando vincos)...');
+    adaptiveTaubinSmooth(outPos, outIdx, postSmooth, creaseAngleDeg);
+  }
+
+  if (decimateRatio < 0.999) {
+    postProgress('Decimando regiões de baixa curvatura (QEM)...');
+    const dec = decimateQEM(outPos, outIdx, decimateRatio);
+    outPos = dec.positions;
+    outIdx = dec.indices;
+  }
+
+  return { positions: outPos, indices: outIdx };
+}
+
+function adaptiveTaubinSmooth(positions, indices, iterations, creaseAngleDeg) {
+  const numVerts = positions.length / 3;
+  const numTris = indices.length / 3;
+  if (numVerts === 0 || numTris === 0) return;
+
+  const neighbors = Array.from({ length: numVerts }, () => new Set());
+  const vTris = Array.from({ length: numVerts }, () => []);
+
+  for (let t = 0; t < numTris; t++) {
+    const a = indices[t * 3], b = indices[t * 3 + 1], c = indices[t * 3 + 2];
+    neighbors[a].add(b); neighbors[a].add(c);
+    neighbors[b].add(a); neighbors[b].add(c);
+    neighbors[c].add(a); neighbors[c].add(b);
+    vTris[a].push(t);
+    vTris[b].push(t);
+    vTris[c].push(t);
+  }
+
+  // Calcular normais das faces e variação angular por vértice
+  const faceNormals = new Float32Array(numTris * 3);
+  for (let t = 0; t < numTris; t++) {
+    const ia = indices[t * 3] * 3, ib = indices[t * 3 + 1] * 3, ic = indices[t * 3 + 2] * 3;
+    const abx = positions[ib] - positions[ia], aby = positions[ib + 1] - positions[ia + 1], abz = positions[ib + 2] - positions[ia + 2];
+    const acx = positions[ic] - positions[ia], acy = positions[ic + 1] - positions[ia + 1], acz = positions[ic + 2] - positions[ia + 2];
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    faceNormals[t * 3] = nx / len;
+    faceNormals[t * 3 + 1] = ny / len;
+    faceNormals[t * 3 + 2] = nz / len;
+  }
+
+  const cosThresh = Math.cos((creaseAngleDeg * Math.PI) / 180);
+  const weights = new Float32Array(numVerts);
+
+  for (let v = 0; v < numVerts; v++) {
+    const tris = vTris[v];
+    if (tris.length <= 1) {
+      weights[v] = 0;
+      continue;
+    }
+    // Normal média no vértice
+    let ax = 0, ay = 0, az = 0;
+    for (let k = 0; k < tris.length; k++) {
+      const ti = tris[k] * 3;
+      ax += faceNormals[ti];
+      ay += faceNormals[ti + 1];
+      az += faceNormals[ti + 2];
+    }
+    const alen = Math.hypot(ax, ay, az) || 1;
+    ax /= alen; ay /= alen; az /= alen;
+
+    let minDot = 1;
+    for (let k = 0; k < tris.length; k++) {
+      const ti = tris[k] * 3;
+      const dot = ax * faceNormals[ti] + ay * faceNormals[ti + 1] + az * faceNormals[ti + 2];
+      if (dot < minDot) minDot = dot;
+    }
+
+    if (minDot >= 0.9999) {
+      weights[v] = 1;
+    } else {
+      const denom = Math.max(1e-5, 1 - cosThresh);
+      const t = Math.max(0, (1 - minDot) / denom);
+      weights[v] = Math.exp(-3.0 * t * t);
+    }
+  }
+
+  const adj = neighbors.map((s) => Array.from(s));
+  const tmp = new Float32Array(positions.length);
+
+  const step = (factor) => {
+    tmp.set(positions);
+    for (let i = 0; i < numVerts; i++) {
+      const w = weights[i];
+      if (w < 0.01) continue;
+      const nb = adj[i];
+      if (nb.length === 0) continue;
+      let ax = 0, ay = 0, az = 0;
+      for (let j = 0; j < nb.length; j++) {
+        const ni = nb[j] * 3;
+        ax += tmp[ni];
+        ay += tmp[ni + 1];
+        az += tmp[ni + 2];
+      }
+      const inv = 1 / nb.length;
+      const f = factor * w;
+      const vi = i * 3;
+      positions[vi] = tmp[vi] + f * (ax * inv - tmp[vi]);
+      positions[vi + 1] = tmp[vi + 1] + f * (ay * inv - tmp[vi + 1]);
+      positions[vi + 2] = tmp[vi + 2] + f * (az * inv - tmp[vi + 2]);
+    }
+  };
+
+  for (let it = 0; it < iterations; it++) {
+    step(0.5);
+    step(-0.52);
+  }
+}
+
+// Quadric Error Metrics (Garland & Heckbert) Edge Collapse
+function decimateQEM(positions, indices, targetRatio) {
+  const numVerts = positions.length / 3;
+  const numTris = indices.length / 3;
+  const targetTris = Math.max(4, Math.floor(numTris * targetRatio));
+  if (numTris <= targetTris) {
+    return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  }
+
+  const pos = new Float64Array(positions);
+  const tVerts = new Int32Array(indices);
+  const vDeleted = new Uint8Array(numVerts);
+  const tDeleted = new Uint8Array(numTris);
+  const vVersion = new Int32Array(numVerts);
+  const Q = new Float64Array(numVerts * 10);
+  const vTris = Array.from({ length: numVerts }, () => []);
+
+  // Acumular quádricas de plano por vértice (ponderadas pela área)
+  for (let t = 0; t < numTris; t++) {
+    const a = tVerts[t * 3], b = tVerts[t * 3 + 1], c = tVerts[t * 3 + 2];
+    vTris[a].push(t);
+    vTris[b].push(t);
+    vTris[c].push(t);
+
+    const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+    const abx = pos[b * 3] - ax, aby = pos[b * 3 + 1] - ay, abz = pos[b * 3 + 2] - az;
+    const acx = pos[c * 3] - ax, acy = pos[c * 3 + 1] - ay, acz = pos[c * 3 + 2] - az;
+
+    let nx = aby * acz - abz * acy;
+    let ny = abz * acx - abx * acz;
+    let nz = abx * acy - aby * acx;
+    const area2 = Math.hypot(nx, ny, nz);
+    if (area2 < 1e-14) continue;
+    nx /= area2; ny /= area2; nz /= area2;
+    const d = -(nx * ax + ny * ay + nz * az);
+    const w = area2 * 0.5;
+
+    const q00 = w * nx * nx, q01 = w * nx * ny, q02 = w * nx * nz, q03 = w * nx * d;
+    const q11 = w * ny * ny, q12 = w * ny * nz, q13 = w * ny * d;
+    const q22 = w * nz * nz, q23 = w * nz * d, q33 = w * d * d;
+
+    const addQ = (vi) => {
+      const o = vi * 10;
+      Q[o] += q00; Q[o + 1] += q01; Q[o + 2] += q02; Q[o + 3] += q03;
+      Q[o + 4] += q11; Q[o + 5] += q12; Q[o + 6] += q13;
+      Q[o + 7] += q22; Q[o + 8] += q23; Q[o + 9] += q33;
+    };
+    addQ(a); addQ(b); addQ(c);
+  }
+
+  const evalEdge = (u, v) => {
+    const ou = u * 10, ov = v * 10;
+    const q00 = Q[ou] + Q[ov], q01 = Q[ou + 1] + Q[ov + 1], q02 = Q[ou + 2] + Q[ov + 2], q03 = Q[ou + 3] + Q[ov + 3];
+    const q11 = Q[ou + 4] + Q[ov + 4], q12 = Q[ou + 5] + Q[ov + 5], q13 = Q[ou + 6] + Q[ov + 6];
+    const q22 = Q[ou + 7] + Q[ov + 7], q23 = Q[ou + 8] + Q[ov + 8], q33 = Q[ou + 9] + Q[ov + 9];
+
+    const evalPt = (x, y, z) =>
+      q00 * x * x + 2 * q01 * x * y + 2 * q02 * x * z + 2 * q03 * x +
+      q11 * y * y + 2 * q12 * y * z + 2 * q13 * y +
+      q22 * z * z + 2 * q23 * z + q33;
+
+    // Tenta resolver o sistema 3x3 para posição ótima
+    const det =
+      q00 * (q11 * q22 - q12 * q12) -
+      q01 * (q01 * q22 - q12 * q02) +
+      q02 * (q01 * q12 - q11 * q02);
+
+    let ox, oy, oz, cost;
+    if (Math.abs(det) > 1e-10) {
+      const invDet = 1 / det;
+      ox = -invDet * (q03 * (q11 * q22 - q12 * q12) - q01 * (q13 * q22 - q12 * q23) + q02 * (q13 * q12 - q11 * q23));
+      oy = -invDet * (q00 * (q13 * q22 - q12 * q23) - q03 * (q01 * q22 - q12 * q02) + q02 * (q01 * q23 - q13 * q02));
+      oz = -invDet * (q00 * (q11 * q23 - q13 * q12) - q01 * (q01 * q23 - q13 * q02) + q03 * (q01 * q12 - q11 * q02));
+      cost = evalPt(ox, oy, oz);
+    } else {
+      const ux = pos[u * 3], uy = pos[u * 3 + 1], uz = pos[u * 3 + 2];
+      const vx = pos[v * 3], vy = pos[v * 3 + 1], vz = pos[v * 3 + 2];
+      const mx = (ux + vx) * 0.5, my = (uy + vy) * 0.5, mz = (uz + vz) * 0.5;
+      const cu = evalPt(ux, uy, uz), cv = evalPt(vx, vy, vz), cm = evalPt(mx, my, mz);
+      if (cm <= cu && cm <= cv) { ox = mx; oy = my; oz = mz; cost = cm; }
+      else if (cu <= cv) { ox = ux; oy = uy; oz = uz; cost = cu; }
+      else { ox = vx; oy = vy; oz = vz; cost = cv; }
+    }
+
+    return { cost: Math.max(0, cost), ox, oy, oz };
+  };
+
+  // Min-heap simples de arestas
+  const hCost = [];
+  const hU = [];
+  const hV = [];
+  const hVer = [];
+
+  const pushHeap = (cost, u, v, ver) => {
+    let i = hCost.length;
+    hCost.push(cost); hU.push(u); hV.push(v); hVer.push(ver);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (hCost[p] <= cost) break;
+      hCost[i] = hCost[p]; hU[i] = hU[p]; hV[i] = hV[p]; hVer[i] = hVer[p];
+      i = p;
+    }
+    hCost[i] = cost; hU[i] = u; hV[i] = v; hVer[i] = ver;
+  };
+
+  const popHeap = () => {
+    const top = { cost: hCost[0], u: hU[0], v: hV[0], ver: hVer[0] };
+    const lastCost = hCost.pop(), lastU = hU.pop(), lastV = hV.pop(), lastVer = hVer.pop();
+    const n = hCost.length;
+    if (n > 0) {
+      let i = 0;
+      while (true) {
+        let l = (i << 1) + 1;
+        if (l >= n) break;
+        const r = l + 1;
+        if (r < n && hCost[r] < hCost[l]) l = r;
+        if (lastCost <= hCost[l]) break;
+        hCost[i] = hCost[l]; hU[i] = hU[l]; hV[i] = hV[l]; hVer[i] = hVer[l];
+        i = l;
+      }
+      hCost[i] = lastCost; hU[i] = lastU; hV[i] = lastV; hVer[i] = lastVer;
+    }
+    return top;
+  };
+
+  // Coletar arestas únicas iniciais
+  const edgeSeen = new Set();
+  for (let t = 0; t < numTris; t++) {
+    const a = tVerts[t * 3], b = tVerts[t * 3 + 1], c = tVerts[t * 3 + 2];
+    const pairs = [[a, b], [b, c], [c, a]];
+    for (let k = 0; k < 3; k++) {
+      let u = pairs[k][0], v = pairs[k][1];
+      if (u > v) { const tmp = u; u = v; v = tmp; }
+      const key = u * numVerts + v;
+      if (!edgeSeen.has(key)) {
+        edgeSeen.add(key);
+        const ev = evalEdge(u, v);
+        pushHeap(ev.cost, u, v, 0);
+      }
+    }
+  }
+  edgeSeen.clear();
+
+  const wouldFlip = (u, v, ox, oy, oz) => {
+    const checkList = (list, movedVert) => {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (tDeleted[t]) continue;
+        const a = tVerts[t * 3], b = tVerts[t * 3 + 1], c = tVerts[t * 3 + 2];
+        if ((a === u || b === u || c === u) && (a === v || b === v || c === v)) continue;
+
+        const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+        const bx = pos[b * 3], by = pos[b * 3 + 1], bz = pos[b * 3 + 2];
+        const cx = pos[c * 3], cy = pos[c * 3 + 1], cz = pos[c * 3 + 2];
+
+        const onx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+        const ony = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+        const onz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+
+        const nax = a === movedVert ? ox : ax, nay = a === movedVert ? oy : ay, naz = a === movedVert ? oz : az;
+        const nbx = b === movedVert ? ox : bx, nby = b === movedVert ? oy : by, nbz = b === movedVert ? oz : bz;
+        const ncx = c === movedVert ? ox : cx, ncy = c === movedVert ? oy : cy, ncz = c === movedVert ? oz : cz;
+
+        const nnx = (nby - nay) * (ncz - naz) - (nbz - naz) * (ncy - nay);
+        const nny = (nbz - naz) * (ncx - nax) - (nbx - nax) * (ncz - naz);
+        const nnz = (nbx - nax) * (ncy - nay) - (nby - nay) * (ncx - nax);
+
+        const lenOld = Math.hypot(onx, ony, onz);
+        const lenNew = Math.hypot(nnx, nny, nnz);
+        if (lenNew < 1e-12 || lenOld < 1e-12) return true;
+        if ((onx * nnx + ony * nny + onz * nnz) / (lenOld * lenNew) < 0.1) return true;
+      }
+      return false;
+    };
+    return checkList(vTris[u], u) || checkList(vTris[v], v);
+  };
+
+  let activeTris = numTris;
+  while (activeTris > targetTris && hCost.length > 0) {
+    const item = popHeap();
+    const u = item.u, v = item.v;
+    if (vDeleted[u] || vDeleted[v] || u === v) continue;
+
+    const curVer = vVersion[u] + vVersion[v];
+    const ev = evalEdge(u, v);
+    if (item.ver !== curVer && ev.cost > item.cost * 1.01 + 1e-12) {
+      pushHeap(ev.cost, u, v, curVer);
+      continue;
+    }
+
+    if (wouldFlip(u, v, ev.ox, ev.oy, ev.oz)) continue;
+
+    // Colapsar v -> u
+    pos[u * 3] = ev.ox; pos[u * 3 + 1] = ev.oy; pos[u * 3 + 2] = ev.oz;
+    const ou = u * 10, ov = v * 10;
+    for (let k = 0; k < 10; k++) Q[ou + k] += Q[ov + k];
+    vDeleted[v] = 1;
+    vVersion[u]++;
+
+    const listV = vTris[v];
+    for (let i = 0; i < listV.length; i++) {
+      const t = listV[i];
+      if (tDeleted[t]) continue;
+      const base = t * 3;
+      const a = tVerts[base], b = tVerts[base + 1], c = tVerts[base + 2];
+      if (a === u || b === u || c === u) {
+        tDeleted[t] = 1;
+        activeTris--;
+      } else {
+        if (a === v) tVerts[base] = u;
+        else if (b === v) tVerts[base + 1] = u;
+        else tVerts[base + 2] = u;
+        vTris[u].push(t);
+      }
+    }
+    vTris[v] = [];
+
+    // Limpar vTris[u] e enfileirar novas arestas adjacentes a u
+    const nbSet = new Set();
+    const cleanU = [];
+    const listU = vTris[u];
+    for (let i = 0; i < listU.length; i++) {
+      const t = listU[i];
+      if (tDeleted[t]) continue;
+      cleanU.push(t);
+      for (let k = 0; k < 3; k++) {
+        const w = tVerts[t * 3 + k];
+        if (w !== u && !vDeleted[w]) nbSet.add(w);
+      }
+    }
+    vTris[u] = cleanU;
+
+    nbSet.forEach((w) => {
+      const a = u < w ? u : w;
+      const b = u < w ? w : u;
+      const e2 = evalEdge(a, b);
+      pushHeap(e2.cost, a, b, vVersion[a] + vVersion[b]);
+    });
+  }
+
+  // Compactar vértices e triângulos ativos
+  const vMap = new Int32Array(numVerts).fill(-1);
+  let outVertCount = 0;
+  for (let t = 0; t < numTris; t++) {
+    if (tDeleted[t]) continue;
+    for (let k = 0; k < 3; k++) {
+      const vi = tVerts[t * 3 + k];
+      if (vMap[vi] === -1) vMap[vi] = outVertCount++;
+    }
+  }
+
+  const outPos = new Float32Array(outVertCount * 3);
+  for (let i = 0; i < numVerts; i++) {
+    const ni = vMap[i];
+    if (ni !== -1) {
+      outPos[ni * 3] = pos[i * 3];
+      outPos[ni * 3 + 1] = pos[i * 3 + 1];
+      outPos[ni * 3 + 2] = pos[i * 3 + 2];
+    }
+  }
+
+  const outIdx = new Uint32Array(activeTris * 3);
+  let ptr = 0;
+  for (let t = 0; t < numTris; t++) {
+    if (tDeleted[t]) continue;
+    outIdx[ptr++] = vMap[tVerts[t * 3]];
+    outIdx[ptr++] = vMap[tVerts[t * 3 + 1]];
+    outIdx[ptr++] = vMap[tVerts[t * 3 + 2]];
+  }
+
+  return { positions: outPos, indices: outIdx };
 }
