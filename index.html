@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoluMesh — Vacuum Form 3D Shell Generator</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <header class="brand">
+        <div class="logo-dot"></div>
+        <div>
+          <h1>VoluMesh</h1>
+          <p>Vacuum Form 3D Shell</p>
+        </div>
+      </header>
+
+      <section class="panel">
+        <h2>1. Entrada (OBJ / STL)</h2>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept=".obj,.stl" multiple hidden />
+          <span class="dropzone-title">Arraste OBJ ou STL aqui</span>
+          <span class="dropzone-sub">ou clique para selecionar (aceita vários arquivos)</span>
+        </label>
+        <div class="btn-row">
+          <button id="btnDemo" class="btn btn-secondary" type="button">Carregar Cena Demo</button>
+          <button id="btnClear" class="btn btn-ghost" type="button">Limpar</button>
+        </div>
+        <div id="inputStats" class="stats">Nenhum objeto carregado.</div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Parâmetros do Vacuum Form</h2>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="resolution">Resolução do Grid</label>
+            <span id="resolutionVal">72</span>
+          </div>
+          <input id="resolution" type="range" min="32" max="288" step="16" value="80" />
+          <small>Maior = mais detalhes nas reentrâncias (192+ é mais lento)</small>
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="bridgeRadius">Fechamento / Ponte (%)</label>
+            <span id="bridgeRadiusVal">10%</span>
+          </div>
+          <input id="bridgeRadius" type="range" min="0" max="30" step="1" value="10" />
+          <small>Une peças próximas e tampa buracos</small>
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="offset">Folga / Espessura (%)</label>
+            <span id="offsetVal">1.5%</span>
+          </div>
+          <input id="offset" type="range" min="-2" max="10" step="0.5" value="1.5" />
+          <small>Distância da casca em relação às peças</small>
+        </div>
+
+        <div class="control">
+          <div class="control-head">
+            <label for="smoothSteps">Suavização</label>
+            <span id="smoothStepsVal">4</span>
+          </div>
+          <input id="smoothSteps" type="range" min="0" max="15" step="1" value="4" />
+          <small>Suaviza o volume e a malha final</small>
+        </div>
+
+        <button id="btnGenerate" class="btn btn-primary" type="button">
+          Gerar Shell Contínuo
+        </button>
+      </section>
+
+      <section class="panel">
+        <h2>3. Visualização &amp; Exportar</h2>
+        <label class="toggle">
+          <input type="checkbox" id="showOriginal" checked />
+          <span>Mostrar objetos originais (Raio-X)</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="showShell" checked />
+          <span>Mostrar Shell gerado</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="showWireframe" />
+          <span>Wireframe no Shell</span>
+        </label>
+
+        <div class="btn-row" style="margin-top: 10px;">
+          <button id="btnExportSTL" class="btn btn-secondary" type="button" disabled>Exportar STL</button>
+          <button id="btnExportOBJ" class="btn btn-secondary" type="button" disabled>Exportar OBJ</button>
+        </div>
+        <div id="outputStats" class="stats">Aguardando geração...</div>
+      </section>
+    </aside>
+
+    <main class="viewport-wrap">
+      <div id="viewport"></div>
+      <div id="statusBadge" class="status-badge hidden">
+        <span class="spinner"></span>
+        <span id="statusText">Processando...</span>
+      </div>
+      <div class="viewport-hint">
+        Arrastar: girar &bull; Botão direito: mover &bull; Scroll: zoom
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
