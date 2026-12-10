@@ -20,7 +20,7 @@ Para garantir robustez mesmo em malhas imperfeitas ou com vários objetos descon
 - **Isolamento de Casca Externa** por *flood-fill* 3D, eliminando cavidades internas e garantindo um invólucro contínuo único.
 - **Extração por Surface Nets + Taubin Smoothing**, gerando superfícies orgânicas e contínuas sem encolhimento excessivo de volume.
 - **Pós-processamento Adaptativo (Opcional):**
-  - **Suavização por Curvatura** que remove o efeito de "escada" dos voxels em áreas planas enquanto protege vincos e reentrâncias.
+  - **Bilateral Mesh Denoising (Sun et al.)** com filtragem bilateral de normais e ajuste de vértices, eliminando degraus e "curvas de nível" dos voxels em superfícies suaves enquanto preserva vincos e reentrâncias.
   - **Decimação por Quadric Error Metrics (QEM)** com prevenção de inversão de faces, reduzindo drasticamente a contagem de triângulos em regiões planas sem perder definição nos detalhes.
 
 ---

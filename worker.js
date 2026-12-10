@@ -614,8 +614,8 @@ function runPostProcess(positions, indices, postSmooth, creaseAngleDeg, decimate
   let outIdx = indices;
 
   if (postSmooth > 0) {
-    postProgress('Suavizando áreas planas (preservando vincos)...');
-    adaptiveTaubinSmooth(outPos, outIdx, postSmooth, creaseAngleDeg);
+    postProgress('Suavização bilateral por normais (removendo degraus)...');
+    bilateralMeshDenoising(outPos, outIdx, postSmooth, creaseAngleDeg);
   }
 
   if (decimateRatio < 0.999) {
@@ -628,26 +628,26 @@ function runPostProcess(positions, indices, postSmooth, creaseAngleDeg, decimate
   return { positions: outPos, indices: outIdx };
 }
 
-function adaptiveTaubinSmooth(positions, indices, iterations, creaseAngleDeg) {
+// Bilateral Mesh Denoising (Sun et al. 2007):
+// 1. Suaviza as normais das faces com filtro bilateral (cancela escadas, preserva vincos)
+// 2. Ajusta as posições dos vértices para casar com as normais suavizadas
+function bilateralMeshDenoising(positions, indices, iterations, creaseAngleDeg) {
   const numVerts = positions.length / 3;
   const numTris = indices.length / 3;
   if (numVerts === 0 || numTris === 0) return;
 
-  const neighbors = Array.from({ length: numVerts }, () => new Set());
   const vTris = Array.from({ length: numVerts }, () => []);
-
   for (let t = 0; t < numTris; t++) {
-    const a = indices[t * 3], b = indices[t * 3 + 1], c = indices[t * 3 + 2];
-    neighbors[a].add(b); neighbors[a].add(c);
-    neighbors[b].add(a); neighbors[b].add(c);
-    neighbors[c].add(a); neighbors[c].add(b);
-    vTris[a].push(t);
-    vTris[b].push(t);
-    vTris[c].push(t);
+    vTris[indices[t * 3]].push(t);
+    vTris[indices[t * 3 + 1]].push(t);
+    vTris[indices[t * 3 + 2]].push(t);
   }
 
-  // Calcular normais das faces e variação angular por vértice
-  const faceNormals = new Float32Array(numTris * 3);
+  let fn = new Float32Array(numTris * 3);
+  let fnNext = new Float32Array(numTris * 3);
+  const fa = new Float32Array(numTris);
+
+  // Normais e áreas iniciais das faces
   for (let t = 0; t < numTris; t++) {
     const ia = indices[t * 3] * 3, ib = indices[t * 3 + 1] * 3, ic = indices[t * 3 + 2] * 3;
     const abx = positions[ib] - positions[ia], aby = positions[ib + 1] - positions[ia + 1], abz = positions[ib + 2] - positions[ia + 2];
@@ -655,77 +655,95 @@ function adaptiveTaubinSmooth(positions, indices, iterations, creaseAngleDeg) {
     const nx = aby * acz - abz * acy;
     const ny = abz * acx - abx * acz;
     const nz = abx * acy - aby * acx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    faceNormals[t * 3] = nx / len;
-    faceNormals[t * 3 + 1] = ny / len;
-    faceNormals[t * 3 + 2] = nz / len;
+    const len = Math.hypot(nx, ny, nz);
+    fa[t] = len * 0.5;
+    if (len > 1e-12) {
+      fn[t * 3] = nx / len;
+      fn[t * 3 + 1] = ny / len;
+      fn[t * 3 + 2] = nz / len;
+    }
   }
 
+  // 1. Filtragem bilateral iterativa nas normais das faces
   const cosThresh = Math.cos((creaseAngleDeg * Math.PI) / 180);
-  const weights = new Float32Array(numVerts);
+  const denom = Math.max(1e-5, 1 - cosThresh);
+  const normalIters = Math.max(4, iterations * 2);
 
-  for (let v = 0; v < numVerts; v++) {
-    const tris = vTris[v];
-    if (tris.length <= 1) {
-      weights[v] = 0;
-      continue;
-    }
-    // Normal média no vértice
-    let ax = 0, ay = 0, az = 0;
-    for (let k = 0; k < tris.length; k++) {
-      const ti = tris[k] * 3;
-      ax += faceNormals[ti];
-      ay += faceNormals[ti + 1];
-      az += faceNormals[ti + 2];
-    }
-    const alen = Math.hypot(ax, ay, az) || 1;
-    ax /= alen; ay /= alen; az /= alen;
+  for (let it = 0; it < normalIters; it++) {
+    for (let t = 0; t < numTris; t++) {
+      const ti = t * 3;
+      const ntx = fn[ti], nty = fn[ti + 1], ntz = fn[ti + 2];
+      let sx = ntx * fa[t], sy = nty * fa[t], sz = ntz * fa[t];
 
-    let minDot = 1;
-    for (let k = 0; k < tris.length; k++) {
-      const ti = tris[k] * 3;
-      const dot = ax * faceNormals[ti] + ay * faceNormals[ti + 1] + az * faceNormals[ti + 2];
-      if (dot < minDot) minDot = dot;
-    }
+      for (let k = 0; k < 3; k++) {
+        const list = vTris[indices[ti + k]];
+        for (let j = 0; j < list.length; j++) {
+          const nb = list[j];
+          if (nb === t) continue;
+          const nbi = nb * 3;
+          const nbx = fn[nbi], nby = fn[nbi + 1], nbz = fn[nbi + 2];
+          const dot = ntx * nbx + nty * nby + ntz * nbz;
+          if (dot <= cosThresh) continue;
 
-    if (minDot >= 0.9999) {
-      weights[v] = 1;
-    } else {
-      const denom = Math.max(1e-5, 1 - cosThresh);
-      const t = Math.max(0, (1 - minDot) / denom);
-      weights[v] = Math.exp(-3.0 * t * t);
+          const angDiff = 1 - dot;
+          const w = fa[nb] * Math.exp(-2.5 * (angDiff / denom));
+          sx += w * nbx;
+          sy += w * nby;
+          sz += w * nbz;
+        }
+      }
+
+      const slen = Math.hypot(sx, sy, sz);
+      if (slen > 1e-12) {
+        fnNext[ti] = sx / slen;
+        fnNext[ti + 1] = sy / slen;
+        fnNext[ti + 2] = sz / slen;
+      } else {
+        fnNext[ti] = ntx;
+        fnNext[ti + 1] = nty;
+        fnNext[ti + 2] = ntz;
+      }
     }
+    const tmp = fn;
+    fn = fnNext;
+    fnNext = tmp;
   }
 
-  const adj = neighbors.map((s) => Array.from(s));
-  const tmp = new Float32Array(positions.length);
+  // 2. Ajuste das posições dos vértices às normais suavizadas
+  postProgress('Ajustando vértices às normais suavizadas...');
+  const vertexIters = Math.max(6, Math.ceil(iterations * 1.2));
+  const nextPos = new Float32Array(positions.length);
 
-  const step = (factor) => {
-    tmp.set(positions);
-    for (let i = 0; i < numVerts; i++) {
-      const w = weights[i];
-      if (w < 0.01) continue;
-      const nb = adj[i];
-      if (nb.length === 0) continue;
-      let ax = 0, ay = 0, az = 0;
-      for (let j = 0; j < nb.length; j++) {
-        const ni = nb[j] * 3;
-        ax += tmp[ni];
-        ay += tmp[ni + 1];
-        az += tmp[ni + 2];
+  for (let it = 0; it < vertexIters; it++) {
+    nextPos.set(positions);
+    for (let v = 0; v < numVerts; v++) {
+      const tris = vTris[v];
+      if (tris.length === 0) continue;
+      const vi = v * 3;
+      const px = positions[vi], py = positions[vi + 1], pz = positions[vi + 2];
+      let dx = 0, dy = 0, dz = 0;
+
+      for (let k = 0; k < tris.length; k++) {
+        const t = tris[k];
+        const ia = indices[t * 3] * 3, ib = indices[t * 3 + 1] * 3, ic = indices[t * 3 + 2] * 3;
+        const cx = (positions[ia] + positions[ib] + positions[ic]) / 3;
+        const cy = (positions[ia + 1] + positions[ib + 1] + positions[ic + 1]) / 3;
+        const cz = (positions[ia + 2] + positions[ib + 2] + positions[ic + 2]) / 3;
+
+        const ti = t * 3;
+        const nx = fn[ti], ny = fn[ti + 1], nz = fn[ti + 2];
+        const proj = (cx - px) * nx + (cy - py) * ny + (cz - pz) * nz;
+        dx += proj * nx;
+        dy += proj * ny;
+        dz += proj * nz;
       }
-      const inv = 1 / nb.length;
-      const f = factor * w;
-      const vi = i * 3;
-      positions[vi] = tmp[vi] + f * (ax * inv - tmp[vi]);
-      positions[vi + 1] = tmp[vi + 1] + f * (ay * inv - tmp[vi + 1]);
-      positions[vi + 2] = tmp[vi + 2] + f * (az * inv - tmp[vi + 2]);
-    }
-  };
 
-  for (let it = 0; it < iterations; it++) {
-    step(0.5);
-    step(-0.52);
+      const step = 0.5 / tris.length;
+      nextPos[vi] = px + step * dx;
+      nextPos[vi + 1] = py + step * dy;
+      nextPos[vi + 2] = pz + step * dz;
+    }
+    positions.set(nextPos);
   }
 }
 
