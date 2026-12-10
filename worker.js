@@ -2,8 +2,39 @@
 
 const INF = 1e9;
 
+let currentLang = 'pt';
+const PROGRESS_I18N = {
+  pt: {
+    bbox: 'Calculando bounding box...',
+    voxelize: (g) => `Voxelizando (${g})...`,
+    closing: 'Aplicando fechamento morfológico (Vacuum Form)...',
+    flood: 'Isolando casca externa contínua...',
+    sdf: 'Calculando campo de distância (SDF)...',
+    blur: 'Suavizando campo de distância...',
+    nets: 'Extraindo malha (Surface Nets)...',
+    taubin: 'Refinando superfície (Taubin)...',
+    bilateral: 'Suavização bilateral por normais (removendo degraus)...',
+    fit: 'Ajustando vértices às normais suavizadas...',
+    decimate: 'Decimando regiões de baixa curvatura (QEM)...',
+  },
+  en: {
+    bbox: 'Computing bounding box...',
+    voxelize: (g) => `Voxelizing (${g})...`,
+    closing: 'Applying morphological closing (Vacuum Form)...',
+    flood: 'Isolating continuous outer shell...',
+    sdf: 'Computing signed distance field (SDF)...',
+    blur: 'Smoothing distance field...',
+    nets: 'Extracting mesh (Surface Nets)...',
+    taubin: 'Refining surface (Taubin)...',
+    bilateral: 'Bilateral normal smoothing (removing stair-steps)...',
+    fit: 'Fitting vertices to smoothed normals...',
+    decimate: 'Decimating low-curvature regions (QEM)...',
+  },
+};
+
 self.onmessage = (e) => {
   const data = e.data;
+  currentLang = data.lang === 'en' ? 'en' : 'pt';
   try {
     const t0 = performance.now();
     if (data.type === 'postprocess') {
@@ -55,12 +86,15 @@ self.onmessage = (e) => {
   }
 };
 
-function postProgress(text) {
+function postProgress(key, arg) {
+  const dict = PROGRESS_I18N[currentLang] || PROGRESS_I18N.pt;
+  const entry = dict[key];
+  const text = typeof entry === 'function' ? entry(arg) : (entry || key);
   self.postMessage({ progress: text });
 }
 
 function generateVacuumShell(positions, resolution, bridgeFraction, offsetFraction, smoothSteps) {
-  postProgress('Calculando bounding box...');
+  postProgress('bbox');
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -96,13 +130,13 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
   const nz = Math.ceil((sizeZ + 2 * pad) / voxelSize) + 1;
   const total = nx * ny * nz;
 
-  postProgress(`Voxelizando (${nx}×${ny}×${nz})...`);
+  postProgress('voxelize', `${nx}×${ny}×${nz}`);
   let grid = new Uint8Array(total);
   voxelizeTriangles(positions, grid, nx, ny, nz, originX, originY, originZ, voxelSize);
 
   let distBuf = new Float32Array(total);
   if (bridgeVox > 0) {
-    postProgress('Aplicando fechamento morfológico (Vacuum Form)...');
+    postProgress('closing');
     computeEDT3D(grid, nx, ny, nz, 1, distBuf);
     const bridgeVoxSq = bridgeVox * bridgeVox;
     for (let i = 0; i < total; i++) {
@@ -110,11 +144,11 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
     }
   }
 
-  postProgress('Isolando casca externa contínua...');
+  postProgress('flood');
   let outside = floodFillOutside(grid, nx, ny, nz);
   grid = null;
 
-  postProgress('Calculando campo de distância (SDF)...');
+  postProgress('sdf');
   const sdf = new Float32Array(total);
   computeEDT3D(outside, nx, ny, nz, 1, distBuf); // distToOutsideSq
   computeEDT3D(outside, nx, ny, nz, 0, sdf);     // distToSolidSq
@@ -128,17 +162,17 @@ function generateVacuumShell(positions, resolution, bridgeFraction, offsetFracti
 
   const volBlurPasses = smoothSteps >= 6 ? Math.min(3, Math.floor(smoothSteps / 4)) : 0;
   if (volBlurPasses > 0) {
-    postProgress('Suavizando campo de distância...');
+    postProgress('blur');
     blurField3D(sdf, distBuf, nx, ny, nz, volBlurPasses);
   }
   distBuf = null;
   outside = null;
 
-  postProgress('Extraindo malha (Surface Nets)...');
+  postProgress('nets');
   const mesh = surfaceNets(sdf, nx, ny, nz, originX, originY, originZ, voxelSize);
 
   if (smoothSteps > 0 && mesh.positions.length > 0) {
-    postProgress('Refinando superfície (Taubin)...');
+    postProgress('taubin');
     taubinSmooth(mesh.positions, mesh.indices, smoothSteps);
   }
 
@@ -614,12 +648,12 @@ function runPostProcess(positions, indices, postSmooth, creaseAngleDeg, decimate
   let outIdx = indices;
 
   if (postSmooth > 0) {
-    postProgress('Suavização bilateral por normais (removendo degraus)...');
+    postProgress('bilateral');
     bilateralMeshDenoising(outPos, outIdx, postSmooth, creaseAngleDeg);
   }
 
   if (decimateRatio < 0.999) {
-    postProgress('Decimando regiões de baixa curvatura (QEM)...');
+    postProgress('decimate');
     const dec = decimateQEM(outPos, outIdx, decimateRatio);
     outPos = dec.positions;
     outIdx = dec.indices;
@@ -710,7 +744,7 @@ function bilateralMeshDenoising(positions, indices, iterations, creaseAngleDeg) 
   }
 
   // 2. Ajuste das posições dos vértices às normais suavizadas
-  postProgress('Ajustando vértices às normais suavizadas...');
+  postProgress('fit');
   const vertexIters = Math.max(6, Math.ceil(iterations * 1.2));
   const nextPos = new Float32Array(positions.length);
 

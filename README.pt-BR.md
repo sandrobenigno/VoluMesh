@@ -10,6 +10,9 @@ Transforme arquivos **OBJ** ou **STL** com múltiplas peças, folgas ou malhas a
 
 👉 **[Acessar o VoluMesh Online (GitHub Pages)](https://sandrobenigno.github.io/VoluMesh/)**
 
+![Demonstração do efeito vacuum form 3D com diferentes parametrizações](img/vacuum_demo.jpg)
+*Demonstração do efeito "vacuum form 3D" com diferentes parametrizações.*
+
 ---
 
 ## O que a ferramenta faz

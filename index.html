@@ -18,127 +18,133 @@
   <div id="app">
     <aside class="sidebar">
       <header class="brand">
-        <div class="logo-dot"></div>
-        <div>
-          <h1>VoluMesh</h1>
-          <p>Vacuum Form 3D Shell</p>
+        <div class="brand-left">
+          <div class="logo-dot"></div>
+          <div>
+            <h1>VoluMesh</h1>
+            <p>Vacuum Form 3D Shell</p>
+          </div>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang="pt">PT</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
         </div>
       </header>
 
       <section class="panel">
-        <h2>1. Entrada (OBJ / STL)</h2>
+        <h2 data-i18n="sec1Title">1. Entrada (OBJ / STL)</h2>
         <label class="dropzone" id="dropzone">
           <input type="file" id="fileInput" accept=".obj,.stl" multiple hidden />
-          <span class="dropzone-title">Arraste OBJ ou STL aqui</span>
-          <span class="dropzone-sub">ou clique para selecionar (aceita vários arquivos)</span>
+          <span class="dropzone-title" data-i18n="dropTitle">Arraste OBJ ou STL aqui</span>
+          <span class="dropzone-sub" data-i18n="dropSub">ou clique para selecionar (aceita vários arquivos)</span>
         </label>
         <div class="btn-row">
-          <button id="btnDemo" class="btn btn-secondary" type="button">Carregar Cena Demo</button>
-          <button id="btnClear" class="btn btn-ghost" type="button">Limpar</button>
+          <button id="btnDemo" class="btn btn-secondary" type="button" data-i18n="btnDemo">Carregar Cena Demo</button>
+          <button id="btnClear" class="btn btn-ghost" type="button" data-i18n="btnClear">Limpar</button>
         </div>
-        <div id="inputStats" class="stats">Nenhum objeto carregado.</div>
+        <div id="inputStats" class="stats" data-i18n="noObject">Nenhum objeto carregado.</div>
       </section>
 
       <section class="panel">
-        <h2>2. Parâmetros do Vacuum Form</h2>
+        <h2 data-i18n="sec2Title">2. Parâmetros do Vacuum Form</h2>
 
         <div class="control">
           <div class="control-head">
-            <label for="resolution">Resolução do Grid</label>
-            <span id="resolutionVal">72</span>
+            <label for="resolution" data-i18n="lblResolution">Resolução do Grid</label>
+            <span id="resolutionVal">80</span>
           </div>
           <input id="resolution" type="range" min="32" max="512" step="16" value="80" />
-          <small>Maior = mais detalhes (256–512 usa bastante RAM e leva alguns segundos)</small>
+          <small data-i18n="hintResolution">Maior = mais detalhes (256–512 usa bastante RAM e leva alguns segundos)</small>
         </div>
 
         <div class="control">
           <div class="control-head">
-            <label for="bridgeRadius">Fechamento / Ponte (%)</label>
-            <span id="bridgeRadiusVal">10%</span>
+            <label for="bridgeRadius" data-i18n="lblBridge">Fechamento / Ponte (%)</label>
+            <span id="bridgeRadiusVal">10.0%</span>
           </div>
           <input id="bridgeRadius" type="range" min="0" max="30" step="0.5" value="10" />
-          <small>Une peças próximas e tampa buracos</small>
+          <small data-i18n="hintBridge">Une peças próximas e tampa buracos</small>
         </div>
 
         <div class="control">
           <div class="control-head">
-            <label for="offset">Folga / Espessura (%)</label>
+            <label for="offset" data-i18n="lblOffset">Folga / Espessura (%)</label>
             <span id="offsetVal">1.5%</span>
           </div>
           <input id="offset" type="range" min="-2" max="10" step="0.1" value="1.5" />
-          <small>Distância da casca em relação às peças</small>
+          <small data-i18n="hintOffset">Distância da casca em relação às peças</small>
         </div>
 
         <div class="control">
           <div class="control-head">
-            <label for="smoothSteps">Suavização</label>
+            <label for="smoothSteps" data-i18n="lblSmooth">Suavização</label>
             <span id="smoothStepsVal">10</span>
           </div>
           <input id="smoothSteps" type="range" min="0" max="15" step="1" value="10" />
-          <small>Suaviza o volume e a malha final</small>
+          <small data-i18n="hintSmooth">Suaviza o volume e a malha final</small>
         </div>
 
-        <button id="btnGenerate" class="btn btn-primary" type="button">
+        <button id="btnGenerate" class="btn btn-primary" type="button" data-i18n="btnGenerate">
           Gerar Shell Contínuo
         </button>
       </section>
 
       <section class="panel">
-        <h2>3. Pós-processamento (Opcional)</h2>
+        <h2 data-i18n="sec3Title">3. Pós-processamento (Opcional)</h2>
 
         <div class="control">
           <div class="control-head">
-            <label for="postSmooth">Suavização Adaptativa</label>
+            <label for="postSmooth" data-i18n="lblPostSmooth">Suavização Adaptativa</label>
             <span id="postSmoothVal">8</span>
           </div>
           <input id="postSmooth" type="range" min="0" max="25" step="1" value="8" />
-          <small>Remove escada de voxels em áreas planas</small>
+          <small data-i18n="hintPostSmooth">Remove escada de voxels em áreas planas</small>
         </div>
 
         <div class="control">
           <div class="control-head">
-            <label for="creaseAngle">Preservar Vincos (°)</label>
+            <label for="creaseAngle" data-i18n="lblCrease">Preservar Vincos (°)</label>
             <span id="creaseAngleVal">22°</span>
           </div>
           <input id="creaseAngle" type="range" min="5" max="60" step="1" value="22" />
-          <small>Protege quinas e reentrâncias acima deste ângulo</small>
+          <small data-i18n="hintCrease">Protege quinas e reentrâncias acima deste ângulo</small>
         </div>
 
         <div class="control">
           <div class="control-head">
-            <label for="decimateRatio">Decimação (Manter %)</label>
+            <label for="decimateRatio" data-i18n="lblDecimate">Decimação (Manter %)</label>
             <span id="decimateRatioVal">35%</span>
           </div>
           <input id="decimateRatio" type="range" min="10" max="100" step="5" value="35" />
-          <small>Reduz polígonos em regiões de baixa curvatura</small>
+          <small data-i18n="hintDecimate">Reduz polígonos em regiões de baixa curvatura</small>
         </div>
 
         <div class="btn-row">
-          <button id="btnPostprocess" class="btn btn-primary" type="button" disabled>Aplicar Pós</button>
-          <button id="btnResetPost" class="btn btn-ghost" type="button" disabled>Restaurar</button>
+          <button id="btnPostprocess" class="btn btn-primary" type="button" disabled data-i18n="btnPost">Aplicar Pós</button>
+          <button id="btnResetPost" class="btn btn-ghost" type="button" disabled data-i18n="btnReset">Restaurar</button>
         </div>
       </section>
 
       <section class="panel">
-        <h2>4. Visualização &amp; Exportar</h2>
+        <h2 data-i18n="sec4Title">4. Visualização &amp; Exportar</h2>
         <label class="toggle">
           <input type="checkbox" id="showOriginal" checked />
-          <span>Mostrar objetos originais (Raio-X)</span>
+          <span data-i18n="chkOriginal">Mostrar objetos originais (Raio-X)</span>
         </label>
         <label class="toggle">
           <input type="checkbox" id="showShell" checked />
-          <span>Mostrar Shell gerado</span>
+          <span data-i18n="chkShell">Mostrar Shell gerado</span>
         </label>
         <label class="toggle">
           <input type="checkbox" id="showWireframe" />
-          <span>Wireframe no Shell</span>
+          <span data-i18n="chkWireframe">Wireframe no Shell</span>
         </label>
 
         <div class="btn-row" style="margin-top: 10px;">
-          <button id="btnExportSTL" class="btn btn-secondary" type="button" disabled>Exportar STL</button>
-          <button id="btnExportOBJ" class="btn btn-secondary" type="button" disabled>Exportar OBJ</button>
+          <button id="btnExportSTL" class="btn btn-secondary" type="button" disabled data-i18n="btnExportSTL">Exportar STL</button>
+          <button id="btnExportOBJ" class="btn btn-secondary" type="button" disabled data-i18n="btnExportOBJ">Exportar OBJ</button>
         </div>
-        <div id="outputStats" class="stats">Aguardando geração...</div>
+        <div id="outputStats" class="stats" data-i18n="awaiting">Aguardando geração...</div>
       </section>
     </aside>
 
@@ -146,9 +152,9 @@
       <div id="viewport"></div>
       <div id="statusBadge" class="status-badge hidden">
         <span class="spinner"></span>
-        <span id="statusText">Processando...</span>
+        <span id="statusText" data-i18n="processing">Processando...</span>
       </div>
-      <div class="viewport-hint">
+      <div class="viewport-hint" data-i18n="vpHint">
         Arrastar: girar &bull; Botão direito: mover &bull; Scroll: zoom
       </div>
     </main>

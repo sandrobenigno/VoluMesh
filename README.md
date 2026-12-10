@@ -10,6 +10,9 @@ Transform **OBJ** or **STL** files containing multiple parts, gaps, or open mesh
 
 👉 **[Launch VoluMesh Online (GitHub Pages)](https://sandrobenigno.github.io/VoluMesh/)**
 
+![Demonstration of the 3D vacuum form effect with different parameter settings](img/vacuum_demo.jpg)
+*Demonstration of the "3D vacuum form" effect with different parameter settings.*
+
 ---
 
 ## What It Does
@@ -38,7 +41,7 @@ To stay robust even on messy or disconnected meshes, VoluMesh combines a full vo
 - Want to try it right away? A multi-object **Demo Scene** loads automatically on startup.
 
 ### 2. Generate the Continuous Shell
-Adjust the parameters and click **Gerar Shell Contínuo**:
+Adjust the parameters and click **Generate Continuous Shell**:
 
 - **Grid Resolution (`32` – `512`):** controls volumetric detail. Values between `128` and `256` offer a great balance; `384`–`512` capture fine recesses (takes a few seconds and uses more RAM).
 - **Closing / Bridge (`%`):** controls how far the "vacuum" reaches to merge nearby parts and close gaps.
@@ -51,8 +54,8 @@ Once you have a good candidate shell, refine it without recomputing the voxel gr
 - **Adaptive Smoothing:** eliminates voxel stair-stepping on smooth/flat surfaces.
 - **Preserve Creases (`°`):** protects edges and recesses whose neighboring face normals differ by more than this angle.
 - **Decimation (`Keep %`):** reduces polygon count in low-curvature areas.
-- Click **Aplicar Pós** to process, or **Restaurar** to revert to the raw shell and try different values.
+- Click **Apply Post** to process, or **Restore** to revert to the raw shell and try different values.
 
 ### 4. Inspect & Export
-- Toggle **X-Ray Originals** and **Shell Wireframe** to inspect how the shell wraps the original parts.
+- Toggle **Show original objects (X-Ray)** and **Shell Wireframe** to inspect how the shell wraps the original parts.
 - Export the final mesh as **STL** or **OBJ** with one click.

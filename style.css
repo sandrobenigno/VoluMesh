@@ -97,13 +97,51 @@ html, body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
   padding: 6px 8px;
   background: var(--bg-well);
   border-top: 2px solid var(--bevel-dark);
   border-left: 2px solid var(--bevel-dark);
   border-right: 2px solid var(--bevel-light);
   border-bottom: 2px solid var(--bevel-light);
+}
+
+.brand-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lang-switch {
+  display: inline-flex;
+  background: var(--bg-chrome);
+  border-top: 1px solid var(--bevel-dark);
+  border-left: 1px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-light);
+  border-bottom: 1px solid var(--bevel-light);
+  padding: 2px;
+  gap: 2px;
+}
+
+.lang-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.lang-btn.active {
+  background: var(--sgi-indigo);
+  color: var(--text-on-accent);
+  border-top: 1px solid #7f89ca;
+  border-left: 1px solid #7f89ca;
+  border-right: 1px solid #22274a;
+  border-bottom: 1px solid #22274a;
 }
 
 .logo-dot {
